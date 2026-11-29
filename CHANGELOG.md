@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.10.4
+- Example packages: the 32x32 and 64x16 panels now show the same colours. A new template
+  sensor, `sensor.led_panel_colours` (in `led_panel.yaml`), works out the temperature and
+  PM2.5 colours once and both panels read it. Before, the 32x32 drew the temperature in
+  one fixed colour and used its own PM scale, so the same reading could be yellow on one
+  panel and green on the other.
+- The 32x32 temperature now follows the smooth scale (violet-blue in frost to red in
+  heat); PM2.5 on both panels follows the EEA bands (green up to 15, yellow 16-50, red
+  from 51 µg/m³). Haunted-house mode keeps its own colours.
+- README: picture of the 32x32 flip clock redrawn with the shared colours.
+- No change to the integration code; the version is bumped so the release matches the
+  examples.
+
 ## 0.10.3
 - A Bluetooth call that never returned could freeze a panel for hours: after a run of
   dropped connections (GATT error 133) through an ESPHome proxy, one call hung while

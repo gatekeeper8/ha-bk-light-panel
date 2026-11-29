@@ -197,6 +197,40 @@ template:
           nowcast_local: "{{ aurora.nowcast_local if aurora is defined else none }}"
           nowcast_horizon: "{{ aurora.nowcast_horizon if aurora is defined else none }}"
           nowcast_time: "{{ aurora.nowcast_time if aurora is defined else none }}"
+  # Colours for both panels, worked out in one place so the 32x32 and the
+  # 64x16 always agree. Temperature: a smooth scale from violet-blue (frost)
+  # through cyan, green and yellow to orange and red (heat). PM2.5: European
+  # Air Quality Index bands (EEA): green up to 15 (good / fair), yellow 16-50
+  # (moderate), red from 51 (poor or worse). Grey when there is no reading.
+  - sensor:
+      - name: LED panel colours
+        unique_id: led_panel_colours
+        icon: mdi:palette
+        state: "{{ states('sensor.outdoor_temperature') }}"
+        attributes:
+          temp_color: >-
+            {%- set t = states('sensor.outdoor_temperature') -%}
+            {%- set v = t | float(0) -%}
+            {%- set stops = [[-20, 120, 70, 255], [-10, 50, 110, 255], [-4, 40, 170, 255],
+                             [1, 110, 230, 255], [7, 90, 255, 200], [12, 170, 255, 90],
+                             [17, 255, 245, 40], [22, 255, 200, 20], [26, 255, 140, 0],
+                             [30, 255, 70, 10], [35, 255, 0, 50]] -%}
+            {%- set ns = namespace(c=stops[0][1:]) -%}
+            {%- for i in range(stops | count - 1) -%}
+              {%- set a = stops[i] -%}{%- set b = stops[i + 1] -%}
+              {%- if v >= a[0] -%}
+                {%- set f = [1, (v - a[0]) / (b[0] - a[0])] | min -%}
+                {%- set ns.c = [(a[1] + (b[1] - a[1]) * f) | round | int,
+                                (a[2] + (b[2] - a[2]) * f) | round | int,
+                                (a[3] + (b[3] - a[3]) * f) | round | int] -%}
+              {%- endif -%}
+            {%- endfor -%}
+            {{ ns.c if is_number(t) else [120, 120, 120] }}
+          pm_color: >-
+            {%- set pm = states('sensor.outdoor_pm2_5') -%}
+            {%- set v = pm | float(0) -%}
+            {{ [120, 120, 120] if not is_number(pm) else [0, 230, 80] if v <= 15
+               else [255, 215, 0] if v <= 50 else [255, 25, 25] }}
   - binary_sensor:
       - name: LED panel night
         unique_id: led_panel_night
@@ -228,13 +262,7 @@ script:
           cheap: >-
             {% set h = now().hour %}
             {{ h >= 22 or h < 6 or (wd and 13 <= h < 15) }}
-          pm_color: >-
-            {%- if not is_number(pm) -%} [120, 120, 120]
-            {%- elif pm | float < 15 -%} [0, 220, 90]
-            {%- elif pm | float < 35 -%} [255, 210, 0]
-            {%- elif pm | float < 55 -%} [255, 120, 0]
-            {%- else -%} [255, 30, 30]
-            {%- endif -%}
+          pm_color: "{{ state_attr('sensor.led_panel_colours', 'pm_color') or [120, 120, 120] }}"
       # night: full-strength pixels, dimmed by the panel itself (keeps the red
       # readable); day: the panel at 100 % (sent only when it changes)
       - action: bk_light_panel.set_brightness
@@ -251,7 +279,7 @@ script:
             {%- else -%} [255, 150, 110]
             {%- endif -%}
           line1: "{{ (temp | float | round(1) ~ '°C') if is_number(temp) else '--°C' }}"
-          line1_color: "{{ [150, 0, 255] if haunted else [255, 190, 110] }}"
+          line1_color: "{{ [150, 0, 255] if haunted else (state_attr('sensor.led_panel_colours', 'temp_color') or [255, 190, 110]) }}"
           line2: "PM {{ (pm | float | round(0) | int) if is_number(pm) else '--' }}"
           line2_color: "{{ [150, 0, 255] if haunted else pm_color }}"
           bar_value: "{{ pm | float if is_number(pm) and not haunted else none }}"

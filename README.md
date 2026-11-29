@@ -90,10 +90,14 @@ now and then a retro screen, and your own GIF).
 
 - **Clock with date**: flip cards with the day and date under them. The outdoor
   temperature and PM2.5 go beside them in the same small font, level with the time and
-  the date. The example colours the temperature on a smooth scale (violet-blue in frost →
+  the date.
+- **Same colours on both panels**: the examples work the colours out once, in the
+  template sensor `sensor.led_panel_colours` (in `led_panel.yaml`), and both panels read
+  it, so they always agree. The temperature follows a smooth scale (violet-blue in frost →
   cyan → green → yellow → orange → red in heat). PM2.5 follows the bands of the
   [European Air Quality Index](https://airindex.eea.europa.eu/AQI): green up to 15 µg/m³
-  (good / fair), yellow 16–50 (moderate), red from 51 (poor or worse).
+  (good / fair), yellow 16–50 (moderate), red from 51 (poor or worse). Grey means no
+  reading.
 - **Night**: the red night screen is drawn at full strength and the panel dims itself
   (`set_brightness`), so dim red stays readable.
 - **Your own GIF**: put a 64×16 GIF in `/config/www/` and its path into the helper
