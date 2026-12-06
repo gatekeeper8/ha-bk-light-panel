@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.5
+- Brand icon: the integration now ships its own icon (`brand/icon.png`, `icon@2x.png`),
+  shown on the integrations page and in HACS from Home Assistant 2026.3. Drawn from the
+  integration's own flip-clock face.
+- GitHub checks: the HACS action now runs every check, brands included (needed for the
+  HACS default store).
+
 ## 0.10.4
 - Example packages: the 32x32 and 64x16 panels now show the same colours. A new template
   sensor, `sensor.led_panel_colours` (in `led_panel.yaml`), works out the temperature and
