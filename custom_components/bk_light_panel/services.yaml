@@ -305,14 +305,6 @@ show_nearest_aircraft:
 
 show_aurora:
   fields:
-    url:
-      example: "https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json"
-      selector:
-        text:
-    nowcast_url:
-      example: "https://services.swpc.noaa.gov/json/ovation_aurora_latest.json"
-      selector:
-        text:
     latitude:
       selector:
         number:

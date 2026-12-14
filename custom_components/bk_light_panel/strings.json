@@ -228,7 +228,7 @@
     },
     "show_nearest_aircraft": {
       "name": "Show nearest aircraft",
-      "description": "Read ADS-B data (aircraft.json from readsb, dump1090 or tar1090) and show the closest plane: silhouette in its direction of flight, callsign/type, altitude and distance. Returns the plane's data; nothing is shown if no plane is in range.",
+      "description": "Read ADS-B data (aircraft.json from readsb, dump1090 or tar1090) and show the closest plane: silhouette in its direction of flight, callsign/type, altitude and distance. Returns the plane's data; nothing is shown if no plane is in range. Admin users and automations only, because it fetches the address it is given.",
       "fields": {
         "url": {
           "name": "Data URL",
@@ -272,10 +272,6 @@
       "name": "Show aurora forecast",
       "description": "NOAA geomagnetic (Kp) forecast for the next 24 hours, plus the OVATION aurora probability at your location now (nowcast_local) and just north of it (nowcast_horizon). Draws only when the Kp peak reaches the minimum.",
       "fields": {
-        "url": {
-          "name": "Forecast URL",
-          "description": "NOAA SWPC Kp forecast JSON (default is fine)."
-        },
         "min_kp": {
           "name": "Minimum Kp",
           "description": "Only show the picture if the forecast peak reaches this Kp (0 = always)."
@@ -303,10 +299,6 @@
         "show": {
           "name": "Show on panel",
           "description": "Off = only return the forecast (for sensors and automations), draw nothing."
-        },
-        "nowcast_url": {
-          "name": "Nowcast URL",
-          "description": "NOAA OVATION aurora nowcast JSON (default is fine)."
         },
         "latitude": {
           "name": "Latitude",

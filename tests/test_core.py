@@ -955,3 +955,43 @@ def test_a_hanging_write_does_not_block_the_panel(monkeypatch):
         return fake
 
     assert _kinds(asyncio.run(run()).frames) == ["png"]
+
+
+def test_no_user_supplied_addresses_and_no_heavy_work_on_the_event_loop():
+    """Review findings stay fixed: show_aurora takes no URL (always NOAA),
+    show_nearest_aircraft (which does) is admin-only, and the OVATION grid search,
+    plane selection and flight-board drawing never run on the event loop."""
+    src = (PKG_DIR / "__init__.py").read_text()
+    tree = ast.parse(src)
+
+    def schema_keys(name):
+        node = next(n for n in tree.body if isinstance(n, ast.Assign) and n.targets[0].id == name)
+        return {c.args[0].value for c in ast.walk(node)
+                if isinstance(c, ast.Call) and getattr(c.func, "attr", "") in ("Optional", "Required")
+                and c.args and isinstance(c.args[0], ast.Constant)}
+
+    assert not {"url", "nowcast_url"} & schema_keys("SHOW_AURORA_SCHEMA")
+    assert "url" in schema_keys("SHOW_AIRCRAFT_SCHEMA")
+    admin = [c for c in ast.walk(tree) if isinstance(c, ast.Call)
+             and getattr(c.func, "id", "") == "async_register_admin_service"]
+    assert any(isinstance(a, ast.Name) and a.id == "SERVICE_SHOW_AIRCRAFT" for c in admin for a in c.args)
+    plain = [c for c in ast.walk(tree) if isinstance(c, ast.Call) and getattr(c.func, "attr", "") == "async_register"
+             and any(isinstance(a, ast.Name) and a.id == "SERVICE_SHOW_AIRCRAFT" for a in c.args)]
+    assert not plain
+
+    # direct calls of these functions are allowed only inside plain (non-async)
+    # functions or lambdas, which run in the executor
+    heavy = {"ovation_at", "pick_nearby", "render_flight_board", "slide_frames"}
+
+    def direct_calls(node, in_sync):
+        for child in ast.iter_child_nodes(node):
+            sync = in_sync
+            if isinstance(child, ast.AsyncFunctionDef):
+                sync = False
+            elif isinstance(child, (ast.FunctionDef, ast.Lambda)):
+                sync = True
+            if (isinstance(child, ast.Call) and getattr(child.func, "id", "") in heavy and not sync):
+                yield child.func.id, child.lineno
+            yield from direct_calls(child, sync)
+
+    assert list(direct_calls(tree, True)) == []
