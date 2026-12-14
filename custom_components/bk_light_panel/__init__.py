@@ -26,6 +26,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 from homeassistant.helpers.typing import ConfigType
 
@@ -178,8 +179,6 @@ SHOW_AIRCRAFT_SCHEMA = vol.Schema(
 SHOW_AURORA_SCHEMA = vol.Schema(
     {
         **BASE,
-        vol.Optional("url", default=AURORA_URL): cv.string,
-        vol.Optional("nowcast_url", default=OVATION_URL): cv.string,
         vol.Optional("latitude"): cv.latitude,
         vol.Optional("longitude"): cv.longitude,
         vol.Optional("min_kp", default=0): vol.All(vol.Coerce(float), vol.Range(0, 9)),
@@ -490,7 +489,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         except (TimeoutError, aiohttp.ClientError, ValueError) as err:
             _LOGGER.debug("ADS-B data from %s not available: %s", url, err)
             return {"found": False, "error": str(err) or type(err).__name__}
-        planes = pick_nearby(data, lat, lon, call.data["max_distance"], call.data["count"])
+        planes = await hass.async_add_executor_job(
+            pick_nearby, data, lat, lon, call.data["max_distance"], call.data["count"]
+        )
         if not planes:
             return {"found": False}
         nearest = planes[0]
@@ -505,11 +506,16 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         # flight board: the nearest planes in turn, the next one sliding in
         each = call.data[ATTR_DURATION] / len(planes)
         max_km = call.data["max_distance"]
+
+        def slide_pngs(before: dict, after: dict) -> list[bytes]:
+            old = render_flight_board(before, 5, max_km)
+            return [to_png(frame, brightness)
+                    for frame in slide_frames(old, render_flight_board(after, 0, max_km))]
+
         for i, plane in enumerate(planes):
             if i:
-                old = render_flight_board(planes[i - 1], 5, max_km)
-                for frame in slide_frames(old, render_flight_board(plane, 0, max_km)):
-                    await panel.async_send_png(await hass.async_add_executor_job(to_png, frame, brightness))
+                for png in await hass.async_add_executor_job(slide_pngs, planes[i - 1], plane):
+                    await panel.async_send_png(png)
             await _animate(
                 hass, panel, lambda f, p=plane: to_png(render_flight_board(p, f, max_km), brightness),
                 each, call.data["frame_interval"],
@@ -534,16 +540,31 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         aurora_cache[url] = (time.monotonic(), data)
         return data, None
 
+    nowcast_cache: dict[tuple[float, float], tuple[object, dict]] = {}
+
+    async def nowcast_at(nowcast: object, lat: float, lon: float) -> dict:
+        """OVATION values at a position: the ~65,000-point grid is searched in
+        the executor, and only once per downloaded dataset and position."""
+        key = (round(lat, 2), round(lon, 2))
+        cached = nowcast_cache.get(key)
+        if cached is not None and cached[0] is nowcast:
+            return cached[1]
+        result = await hass.async_add_executor_job(ovation_at, nowcast, lat, lon)
+        nowcast_cache[key] = (nowcast, result)
+        return result
+
     async def show_aurora(call: ServiceCall) -> ServiceResponse:
         """Kp forecast for 24 h plus the local nowcast; drawn only from min_kp."""
-        data, error = await fetch_json(call.data["url"], AURORA_CACHE_SECONDS)
+        # always NOAA's own addresses: the action takes no URL, so nobody can
+        # point Home Assistant at another (internal) address through it
+        data, error = await fetch_json(AURORA_URL, AURORA_CACHE_SECONDS)
         if data is None:
             return {"shown": False, "error": error}
         slots = next_hours(data)
         info = summary(slots)
         # chance of aurora at / north of home right now (NOAA OVATION)
-        nowcast, _ = await fetch_json(call.data["nowcast_url"], NOWCAST_CACHE_SECONDS)
-        info.update(ovation_at(
+        nowcast, _ = await fetch_json(OVATION_URL, NOWCAST_CACHE_SECONDS)
+        info.update(await nowcast_at(
             nowcast,
             call.data.get("latitude", hass.config.latitude),
             call.data.get("longitude", hass.config.longitude),
@@ -855,8 +876,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         supports_response=SupportsResponse.OPTIONAL,
     )
     hass.services.async_register(DOMAIN, SERVICE_SHOW_CLOCK, show_clock, SHOW_CLOCK_SCHEMA)
-    hass.services.async_register(
-        DOMAIN, SERVICE_SHOW_AIRCRAFT, show_nearest_aircraft, SHOW_AIRCRAFT_SCHEMA,
+    # show_nearest_aircraft fetches the address it is given and returns what it
+    # got, so a non-admin user could use it to probe the internal network. Admin
+    # users only; automations and scripts started by triggers run without a user
+    # and keep working.
+    async_register_admin_service(
+        hass, DOMAIN, SERVICE_SHOW_AIRCRAFT, show_nearest_aircraft, SHOW_AIRCRAFT_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
     hass.services.async_register(DOMAIN, SERVICE_SHOW_ICON, show_icon, SHOW_ICON_SCHEMA)

@@ -60,13 +60,27 @@ not work.
 ## Installation
 
 ### HACS (recommended)
-1. HACS → ⋮ → **Custom repositories** → add
-   `https://github.com/gatekeeper8/ha-bk-light-panel`, type **Integration**.
-2. Install **BK-Light LED panel** and restart Home Assistant.
+1. In HACS, search for **BK-Light LED panel** and open it.
+2. Click **Download**, then restart Home Assistant.
+
+If the search doesn't find it yet, add it as a custom repository first: HACS → ⋮ →
+**Custom repositories** → `https://github.com/gatekeeper8/ha-bk-light-panel`, type
+**Integration**, then search again.
 
 ### Manual
 Copy `custom_components/bk_light_panel` into your `config/custom_components/`
 folder and restart Home Assistant.
+
+## Security
+
+- `show_nearest_aircraft` fetches the `url` it is given and returns what it got, so
+  only **admin users** may call it. Automations and scripts started by their own
+  triggers run without a user and keep working; a non-admin user running such a
+  script from a dashboard gets "Unauthorized".
+- `show_aurora` takes no address at all: it always reads NOAA's Kp forecast and
+  OVATION nowcast.
+- `show_image` and `play_animation` only read files from folders Home Assistant
+  allows (`/config/www` and `allowlist_external_dirs`).
 
 ## Setup
 
@@ -124,8 +138,8 @@ or address.
 | `bk_light_panel.show_clock` | Clock face: `style: flip` or `classic`, `line1`, `line2`, colours, `bar_value`, `tint`, `animate` |
 | `bk_light_panel.show_text` | Centred text, up to 5 lines; `line_colors`, `scale` 1–4 |
 | `bk_light_panel.show_icon` | Built-in picture (weather state, `moon`, `season`, `autumn`…`summer`, `smog`, `heating`), `caption`, `duration`, `frame_interval` |
-| `bk_light_panel.show_nearest_aircraft` | Closest plane from your ADS-B `aircraft.json` (`url`, `max_distance`); returns the plane's data |
-| `bk_light_panel.show_aurora` | NOAA Kp forecast for the next 24 h; `min_kp`, `show: false` = only return the data |
+| `bk_light_panel.show_nearest_aircraft` | Closest plane from your ADS-B `aircraft.json` (`url`, `max_distance`); returns the plane's data. Admin users and automations only (see below) |
+| `bk_light_panel.show_aurora` | NOAA Kp forecast for the next 24 h; `min_kp`, `show: false` = only return the data. Always uses NOAA's own data addresses |
 | `bk_light_panel.show_readings` | Up to four readings with icons, coloured by level: `temperature`, `humidity`, `pm25`, `pm10`, `pressure` |
 | `bk_light_panel.show_forecast` | Weather in a few hours and tomorrow: picture, hour / weekday, temperature |
 | `bk_light_panel.show_sky_graph` | 64×16: 24 h of temperature (history + hourly forecast), day and night marked |

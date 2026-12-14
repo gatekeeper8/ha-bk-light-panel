@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.10.6
+Fixes from the HACS review.
+
+- **Security: no fetching of user-chosen addresses by non-admins.**
+  `show_nearest_aircraft` fetches the `url` it is given and returns the data or the
+  error text, so a non-admin account could use it to probe devices and ports on the
+  internal network. It is now an admin action (`async_register_admin_service`):
+  admin users and automations started by their own triggers (no user) keep working,
+  other users get "Unauthorized".
+- **Security: `show_aurora` takes no address.** The `url` and `nowcast_url` fields are
+  gone; it always uses NOAA's Kp forecast and OVATION nowcast addresses. Automations
+  that passed either field must drop it (the defaults were NOAA's anyway).
+- **No heavy work on the event loop.** The OVATION lookup (about 65,000 grid points)
+  now runs in the executor, and only once per downloaded dataset and position, not
+  on every call. Plane selection and the flight-board slide are drawn in the
+  executor too, like every other screen.
+- README: HACS installation starts with searching in HACS; new Security section.
+- Test: a source check that keeps these fixed.
+
 ## 0.10.5
 - Brand icon: the integration now ships its own icon (`brand/icon.png`, `icon@2x.png`),
   shown on the integrations page and in HACS from Home Assistant 2026.3. Drawn from the
