@@ -18,6 +18,10 @@
 #   "LED panel - ADS-B data URL", e.g.
 #     http://<readsb-or-tar1090-host>:8080/data/aircraft.json
 #   Empty = the plane is left out. Range: "LED panel - plane range".
+#   NO RECEIVER? Choose a network in "LED panel - plane source": adsb.lol,
+#   adsb.fi, airplanes.live (free) or OpenSky (free; an API client, set in the
+#   integration's options, lets it be checked every minute instead of every 4).
+#   They get your home location rounded to about 1 km. Non-commercial use.
 # NIGHT (22:00 until 6:00 on working days, 7:00 on days off - workday
 #   sensor, so public holidays count as days off): clock only, all red,
 #   dim (helper "LED panel - night brightness"), no pictures, no alerts
@@ -112,6 +116,15 @@ input_select:
       - flip
       - classic
     icon: mdi:clock-digital
+  led_panel_plane_source:
+    name: LED panel - plane source
+    options:
+      - own receiver
+      - adsb.lol
+      - adsb.fi
+      - airplanes.live
+      - OpenSky
+    icon: mdi:airplane-search
 
 input_text:
   led_panel_adsb_url:
@@ -300,10 +313,14 @@ script:
           pm: "{{ states('sensor.outdoor_pm2_5') }}"
           weather: "{{ states('weather.forecast_home') }}"
           url: "{{ states('input_text.led_panel_adsb_url') | trim }}"
+          # where the planes come from (helper "LED panel - plane source")
+          plane_source: >-
+            {{ {'adsb.lol': 'adsb_lol', 'adsb.fi': 'adsb_fi', 'airplanes.live': 'airplanes_live',
+                'OpenSky': 'opensky'}.get(states('input_select.led_panel_plane_source'), 'receiver') }}
           slots: >-
             {% set s = [] %}
             {% if weather not in ['unknown', 'unavailable'] %}{% set s = s + ['weather', 'forecast'] %}{% endif %}
-            {% if url.startswith('http') %}{% set s = s + ['plane'] %}{% endif %}
+            {% if plane_source != 'receiver' or url.startswith('http') %}{% set s = s + ['plane'] %}{% endif %}
             {% if states('sensor.aurora_kp_max_24h') | float(0) >= 5 %}{% set s = s + ['aurora'] %}{% endif %}
             {% if is_number(pm) and pm | float > states('input_number.led_panel_pm25_alert') | float(35) %}{% set s = s + ['smog'] %}{% endif %}
             {% if is_state('sun.sun', 'below_horizon') %}{% set s = s + ['moon'] %}{% endif %}
@@ -326,7 +343,8 @@ script:
                 continue_on_error: true
                 response_variable: plane
                 data:
-                  url: "{{ url }}"
+                  source: "{{ plane_source }}"
+                  url: "{{ url if plane_source == 'receiver' else '' }}"
                   max_distance: "{{ states('input_number.led_panel_plane_range') | float(80) }}"
                   duration: 8
                   frame_interval: "{{ {'calm (1.5 s)': 1.5, 'slow (2.5 s)': 2.5, 'smooth (0.8 s)': 0.8, 'still': 0}.get(states('input_select.led_panel_animation'), 1.5) }}"

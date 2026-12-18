@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.11.0
+- **Planes without your own receiver.** `show_nearest_aircraft` has a new `source`:
+  your receiver (`url`, as before), **adsb.lol**, **adsb.fi**, **airplanes.live** or the
+  **OpenSky Network**. All screens (plane, 64x16 flight board with flags) work the same.
+- **Options screen** (admin only, Configure on the integration): the default source,
+  and an optional OpenSky API client (OAuth2 client credentials, checked on save).
+- Each network is reached only at its own fixed address; home is sent rounded to
+  about 1 km, distances are worked out locally. Replies are reused for 10 s
+  (community), 60 s (OpenSky signed in) or 4 min (OpenSky without an account, to stay
+  within its 400 daily credits). OpenSky's sign-in token is reused until it expires,
+  renewed once on a 401, and after a 429 nothing is sent until OpenSky's wait is over.
+- The response now names the `source` and its licence or terms (`credit`).
+- `url` is optional now (needed only for your own receiver).
+- Example packages: helper "LED panel - plane source" to pick the source.
+- README: new section "Aircraft data sources".
+
 ## 0.10.6
 Fixes from the HACS review.
 

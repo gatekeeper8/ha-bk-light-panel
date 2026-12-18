@@ -228,11 +228,15 @@
     },
     "show_nearest_aircraft": {
       "name": "Show nearest aircraft",
-      "description": "Read ADS-B data (aircraft.json from readsb, dump1090 or tar1090) and show the closest plane: silhouette in its direction of flight, callsign/type, altitude and distance. Returns the plane's data; nothing is shown if no plane is in range. Admin users and automations only, because it fetches the address it is given.",
+      "description": "Show the closest plane: silhouette in its direction of flight, callsign/type, altitude and distance (64x16: a board of the nearest planes). The planes come from your own ADS-B receiver or from a community network or OpenSky. Returns the plane's data; nothing is shown if no plane is in range. Admin users and automations only, because it can fetch the address it is given.",
       "fields": {
+        "source": {
+          "name": "Source",
+          "description": "Where the planes come from. Default: your receiver when a data URL is given, otherwise the source chosen in the integration options."
+        },
         "url": {
           "name": "Data URL",
-          "description": "Full address of the aircraft.json file served by your ADS-B decoder (readsb, dump1090 or tar1090)."
+          "description": "Your own receiver only: full address of the aircraft.json file served by your ADS-B decoder (readsb, dump1090 or tar1090)."
         },
         "max_distance": {
           "name": "Maximum distance",
@@ -656,6 +660,40 @@
           "name": "Panel",
           "description": "Name or Bluetooth address; only needed with several panels."
         }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Aircraft data",
+        "description": "Where the plane screens get their aircraft from when an action names no source. These settings apply to all panels. The community networks and OpenSky receive your home location rounded to about 1 km; please respect their terms (non-commercial use; adsb.lol data is under the ODbL licence). OpenSky works without an account but is then checked only every 4 minutes; with an API client (OpenSky account page) every minute.",
+        "data": {
+          "aircraft_source": "Default source",
+          "opensky_client_id": "OpenSky API client ID",
+          "opensky_client_secret": "OpenSky API client secret"
+        },
+        "data_description": {
+          "aircraft_source": "Used when an action gives neither a source nor a data URL.",
+          "opensky_client_id": "Optional. Create an API client on your OpenSky account page.",
+          "opensky_client_secret": "Optional. Stored in Home Assistant, sent only to OpenSky's sign-in server."
+        }
+      }
+    },
+    "error": {
+      "opensky_incomplete": "Enter both the OpenSky client ID and the client secret, or neither.",
+      "opensky_invalid_auth": "OpenSky did not accept this client ID and secret.",
+      "opensky_cannot_connect": "Could not reach OpenSky's sign-in server. Try again later."
+    }
+  },
+  "selector": {
+    "aircraft_source": {
+      "options": {
+        "receiver": "Own receiver (aircraft.json address)",
+        "adsb_lol": "adsb.lol (free, ODbL licence)",
+        "adsb_fi": "adsb.fi (free, personal non-commercial use)",
+        "airplanes_live": "airplanes.live (free, non-commercial use)",
+        "opensky": "OpenSky Network (free, non-commercial use)"
       }
     }
   }
