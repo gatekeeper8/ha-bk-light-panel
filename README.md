@@ -19,8 +19,9 @@ an aurora forecast, alerts and your own images.
   weather states, the current **moon phase**, the **season** (falling leaves, snow,
   flowers, summer sea), **smog** and **heating** alerts. Most of them are animated,
   and after sunset the sun is replaced by the moon ([night versions](images/night_pictures.png)).
-- **Nearest aircraft**: reads `aircraft.json` from readsb / dump1090 / tar1090 and
-  shows the closest plane pointing in its direction of flight, its callsign or type,
+- **Nearest aircraft**: from your own ADS-B receiver (`aircraft.json` from readsb /
+  dump1090 / tar1090) or, without a receiver, from **adsb.lol, adsb.fi,
+  airplanes.live or the OpenSky Network**. Shows the closest plane pointing in its direction of flight, its callsign or type,
   altitude, distance and the **flag of its country of registration** (from the ICAO
   address).
 - **Aurora forecast**: NOAA SWPC planetary Kp forecast for the next 24 hours as
@@ -77,6 +78,10 @@ folder and restart Home Assistant.
   only **admin users** may call it. Automations and scripts started by their own
   triggers run without a user and keep working; a non-admin user running such a
   script from a dashboard gets "Unauthorized".
+- The community networks and OpenSky are reached only at their own fixed addresses,
+  and they get your home location **rounded to about 1 km**; exact distances are
+  worked out locally. The OpenSky API client secret is kept in the integration's
+  options (admin only) and sent only to OpenSky's sign-in server.
 - `show_aurora` takes no address at all: it always reads NOAA's Kp forecast and
   OVATION nowcast.
 - `show_image` and `play_animation` only read files from folders Home Assistant
@@ -87,6 +92,38 @@ folder and restart Home Assistant.
 The panel is usually discovered automatically (Settings → Devices & services).
 Otherwise: **Add integration → BK-Light LED panel**, pick the panel from the list, or
 enter its Bluetooth address (Settings → Bluetooth → Advertisement monitor).
+
+## Aircraft data sources
+
+The plane screens can use your own ADS-B receiver or, if you don't have one, a
+free online source. Choose the default in **Settings → Devices & services → BK-Light
+LED panel → Configure** (admin users; it applies to all panels), or per action with
+`source`.
+
+| Source | `source` | Account | How often it is asked | Terms |
+|---|---|---|---|---|
+| Your receiver | `receiver` (with `url`) | – | every call | your own data |
+| [adsb.lol](https://adsb.lol) | `adsb_lol` | none | at most every 10 s | free, data under the [ODbL](https://opendatacommons.org/licenses/odbl/summary/) |
+| [adsb.fi](https://adsb.fi) | `adsb_fi` | none | at most every 10 s | personal, non-commercial use |
+| [airplanes.live](https://airplanes.live) | `airplanes_live` | none | at most every 10 s | non-commercial use, no uptime guarantee |
+| [OpenSky Network](https://opensky-network.org) | `opensky` | optional API client | every 60 s signed in, every 4 min without | non-commercial use; 4,000 / 400 credits a day |
+
+- **OpenSky API client:** log in at opensky-network.org, open your account page,
+  create an API client and enter its client ID and secret in the integration's
+  options. They are checked when you save. Without them OpenSky still works, but
+  only every 4 minutes, to stay within its 400 daily credits.
+- The online sources only cover planes that someone's receiver hears; coverage is
+  good over most of Europe and North America.
+- If you use them a lot, consider feeding them from your own receiver: the
+  community networks run on volunteers' receivers.
+
+```yaml
+action: bk_light_panel.show_nearest_aircraft
+data:
+  source: adsb_lol
+  max_distance: 80
+response_variable: plane   # found, callsign, type, distance_km, ..., source, credit
+```
 
 ## Wide 64×16 panels
 
@@ -138,7 +175,7 @@ or address.
 | `bk_light_panel.show_clock` | Clock face: `style: flip` or `classic`, `line1`, `line2`, colours, `bar_value`, `tint`, `animate` |
 | `bk_light_panel.show_text` | Centred text, up to 5 lines; `line_colors`, `scale` 1–4 |
 | `bk_light_panel.show_icon` | Built-in picture (weather state, `moon`, `season`, `autumn`…`summer`, `smog`, `heating`), `caption`, `duration`, `frame_interval` |
-| `bk_light_panel.show_nearest_aircraft` | Closest plane from your ADS-B `aircraft.json` (`url`, `max_distance`); returns the plane's data. Admin users and automations only (see below) |
+| `bk_light_panel.show_nearest_aircraft` | Closest plane from your ADS-B `aircraft.json` (`url`) or an online source (`source`, see [Aircraft data sources](#aircraft-data-sources)); `max_distance`; returns the plane's data. Admin users and automations only |
 | `bk_light_panel.show_aurora` | NOAA Kp forecast for the next 24 h; `min_kp`, `show: false` = only return the data. Always uses NOAA's own data addresses |
 | `bk_light_panel.show_readings` | Up to four readings with icons, coloured by level: `temperature`, `humidity`, `pm25`, `pm10`, `pressure` |
 | `bk_light_panel.show_forecast` | Weather in a few hours and tomorrow: picture, hour / weekday, temperature |
@@ -249,6 +286,9 @@ they can start at their minimum values.
   [Bk-Light-AppBypass](https://github.com/Pupariaa/Bk-Light-AppBypass) by Puparia,
   MIT License (see [`NOTICE.md`](custom_components/bk_light_panel/NOTICE.md)).
 - Aurora data: [NOAA Space Weather Prediction Center](https://www.swpc.noaa.gov/).
+- Aircraft data (when chosen): [adsb.lol](https://adsb.lol) (ODbL),
+  [adsb.fi](https://adsb.fi), [airplanes.live](https://airplanes.live) and
+  [The OpenSky Network](https://opensky-network.org).
 - All pictures, fonts and flags are original artwork of this project.
 - Not affiliated with Action, BK-Light or the panel's manufacturer.
 
