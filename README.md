@@ -3,10 +3,16 @@
 Control the **Action "BK-Light" RGB LED pixel panels**: the square 32×32 (ACT1026) and
 the wide 64×16 (ACT1025 / ACT1033), which show up in Bluetooth as `LED_BLE_xxxxxxxx`,
 directly from Home Assistant, without the phone app.
-Clocks, weather pictures, moon phase, the nearest aircraft from your ADS-B receiver,
-an aurora forecast, alerts and your own images.
+Clocks, weather pictures, moon phase, the nearest aircraft, an aurora forecast, alerts
+and your own images.
+
+**Planes overhead, with or without your own receiver:** use your ADS-B receiver's
+`aircraft.json`, or one of the free online networks **adsb.lol, adsb.fi,
+airplanes.live** or the **OpenSky Network**; see
+[Aircraft data sources](#aircraft-data-sources).
 
 ![Flip clock and nearest planes](images/flip_clock_and_planes.png)
+![The 64x16 flight board, fed by each plane source](images/planes_sources.png)
 
 ## Features
 
@@ -96,7 +102,7 @@ enter its Bluetooth address (Settings → Bluetooth → Advertisement monitor).
 ## Aircraft data sources
 
 The plane screens can use your own ADS-B receiver or, if you don't have one, a
-free online source. Choose the default in **Settings → Devices & services → BK-Light
+free online source. The screens look the same whichever source you choose. Choose the default in **Settings → Devices & services → BK-Light
 LED panel → Configure** (admin users; it applies to all panels), or per action with
 `source`.
 
