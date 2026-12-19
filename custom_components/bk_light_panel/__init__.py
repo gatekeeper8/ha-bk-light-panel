@@ -188,8 +188,9 @@ SHOW_AIRCRAFT_SCHEMA = vol.Schema(
         **BASE,
         # where the planes come from: your own receiver's aircraft.json (url), a
         # community network or OpenSky; default: the integration options
-        vol.Optional("source"): vol.In(SOURCES),
-        vol.Optional("url"): cv.string,
+        # an empty field (the UI sends None for a field left blank) means "not set"
+        vol.Optional("source"): vol.Any(None, "", vol.In(SOURCES)),
+        vol.Optional("url"): vol.Any(None, cv.string),
         vol.Optional("max_distance", default=100): vol.All(vol.Coerce(float), vol.Range(1, 500)),
         vol.Optional("latitude"): cv.latitude,
         vol.Optional("longitude"): cv.longitude,
