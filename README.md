@@ -70,10 +70,6 @@ not work.
 1. In HACS, search for **BK-Light LED panel** and open it.
 2. Click **Download**, then restart Home Assistant.
 
-If the search doesn't find it yet, add it as a custom repository first: HACS → ⋮ →
-**Custom repositories** → `https://github.com/gatekeeper8/ha-bk-light-panel`, type
-**Integration**, then search again.
-
 ### Manual
 Copy `custom_components/bk_light_panel` into your `config/custom_components/`
 folder and restart Home Assistant.
