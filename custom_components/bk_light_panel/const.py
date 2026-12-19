@@ -17,6 +17,10 @@ IDLE_DISCONNECT_SECONDS: int | None = None
 RECOVER_DELAYS = (2, 10, 30, 60, 120)
 
 CONF_ADDRESS = "address"
+# options (admin only): default plane source and the OpenSky API client
+CONF_AIRCRAFT_SOURCE = "aircraft_source"
+CONF_OPENSKY_CLIENT_ID = "opensky_client_id"
+CONF_OPENSKY_CLIENT_SECRET = "opensky_client_secret"
 
 SERVICE_SHOW_TEXT = "show_text"
 SERVICE_FILL = "fill"

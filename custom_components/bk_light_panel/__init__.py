@@ -13,6 +13,7 @@ import random
 import time
 from datetime import timedelta
 from functools import partial
+from typing import Any
 
 from io import BytesIO
 
@@ -45,6 +46,9 @@ from .const import (
     ATTR_SCALE,
     ATTR_TEXT,
     CONF_ADDRESS,
+    CONF_AIRCRAFT_SOURCE,
+    CONF_OPENSKY_CLIENT_ID,
+    CONF_OPENSKY_CLIENT_SECRET,
     DOMAIN,
     SERVICE_CLEAR,
     SERVICE_FILL,
@@ -55,6 +59,22 @@ from .const import (
     SERVICE_SHOW_TEXT,
 )
 from .aircraft import pick_nearby, render_aircraft
+from .sources import (
+    CACHE_SECONDS as PLANE_CACHE_SECONDS,
+    COMMUNITY,
+    OPENSKY,
+    OPENSKY_ANONYMOUS_CACHE_SECONDS,
+    OPENSKY_CACHE_SECONDS,
+    OPENSKY_STATES_URL,
+    OPENSKY_TOKEN_URL,
+    RECEIVER,
+    SOURCES,
+    community_url,
+    normalise,
+    opensky_box,
+    source_credit,
+    source_name,
+)
 from .boards import (
     RETRO,
     render_flight_board,
@@ -166,7 +186,11 @@ SHOW_CLOCK_SCHEMA = vol.Schema(
 SHOW_AIRCRAFT_SCHEMA = vol.Schema(
     {
         **BASE,
-        vol.Required("url"): cv.string,
+        # where the planes come from: your own receiver's aircraft.json (url), a
+        # community network or OpenSky; default: the integration options
+        # an empty field (the UI sends None for a field left blank) means "not set"
+        vol.Optional("source"): vol.Any(None, "", vol.In(SOURCES)),
+        vol.Optional("url"): vol.Any(None, cv.string),
         vol.Optional("max_distance", default=100): vol.All(vol.Coerce(float), vol.Range(1, 500)),
         vol.Optional("latitude"): cv.latitude,
         vol.Optional("longitude"): cv.longitude,
@@ -338,6 +362,13 @@ def _panel_for(hass: HomeAssistant, call: ServiceCall) -> BkLightPanel:
     raise ServiceValidationError("Several panels are set up: choose one with 'panel'")
 
 
+def nearby_planes(
+    source: str, data: object, lat: float, lon: float, max_km: float, count: int
+) -> list[dict[str, Any]]:
+    """Any source's reply as the nearest planes (runs in the executor)."""
+    return pick_nearby(normalise(source, data), lat, lon, max_km, count)
+
+
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the actions once for all panels."""
 
@@ -476,24 +507,130 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             await panel.async_send_png(png)
         panel.last_clock_time = time_text
 
+    plane_cache: dict[str, tuple[float, object]] = {}
+    opensky_tokens: dict[str, tuple[str, float]] = {}
+    opensky_pause = {"until": 0.0}
+    user_agent = {"User-Agent": "ha-bk-light-panel (Home Assistant integration)"}
+
+    def option(key: str) -> Any:
+        """An integration option; set on any one panel, it applies to all."""
+        for entry in hass.config_entries.async_entries(DOMAIN):
+            if value := entry.options.get(key):
+                return value
+        return None
+
+    async def get_json(url: str, timeout: float, **kwargs: Any) -> object:
+        async with asyncio.timeout(timeout):
+            response = await async_get_clientsession(hass).get(url, **kwargs)
+            response.raise_for_status()
+            return await response.json(content_type=None)
+
+    async def opensky_token(client_id: str, secret: str, renew: bool) -> str:
+        """OAuth2 client-credentials token, kept until shortly before it expires."""
+        cached = opensky_tokens.get(client_id)
+        if cached and not renew and cached[1] > time.monotonic():
+            return cached[0]
+        async with asyncio.timeout(15):
+            response = await async_get_clientsession(hass).post(
+                OPENSKY_TOKEN_URL,
+                data={"grant_type": "client_credentials", "client_id": client_id, "client_secret": secret},
+                headers=user_agent,
+            )
+            response.raise_for_status()
+            reply = await response.json(content_type=None)
+        token = reply["access_token"]
+        lifetime = float(reply.get("expires_in") or 1800)
+        opensky_tokens[client_id] = (token, time.monotonic() + max(60.0, lifetime - 120))
+        return token
+
+    async def fetch_aircraft(
+        source: str, url: str, lat: float, lon: float, max_km: float
+    ) -> tuple[object | None, str | None]:
+        """Raw reply from the chosen source, or an error text."""
+        name = source_name(source)
+        if source == RECEIVER:
+            try:
+                return await get_json(url, 6), None
+            except (TimeoutError, aiohttp.ClientError, ValueError) as err:
+                _LOGGER.debug("ADS-B data from %s not available: %s", url, err)
+                return None, str(err) or type(err).__name__
+        client_id = secret = None
+        if source == OPENSKY:
+            wait = opensky_pause["until"] - time.monotonic()
+            if wait > 0:
+                return None, f"{name}: limit reached, next try in {max(1, round(wait / 60))} min"
+            params = opensky_box(lat, lon, max_km)
+            key = OPENSKY_STATES_URL + "?" + "&".join(f"{k}={v}" for k, v in params.items())
+            client_id = option(CONF_OPENSKY_CLIENT_ID)
+            secret = option(CONF_OPENSKY_CLIENT_SECRET)
+            max_age = OPENSKY_CACHE_SECONDS if client_id and secret else OPENSKY_ANONYMOUS_CACHE_SECONDS
+        else:
+            params = None
+            key = community_url(source, lat, lon, max_km)
+            max_age = PLANE_CACHE_SECONDS[source]
+        cached = plane_cache.get(key)
+        if cached and time.monotonic() - cached[0] < max_age:
+            return cached[1], None
+        try:
+            if source != OPENSKY:
+                data = await get_json(key, 10, headers=user_agent)
+            elif not (client_id and secret):
+                data = await get_json(OPENSKY_STATES_URL, 15, params=params, headers=user_agent)
+            else:
+                for attempt in (0, 1):  # an expired token answers 401: renew once
+                    try:
+                        token = await opensky_token(client_id, secret, renew=bool(attempt))
+                    except (TimeoutError, aiohttp.ClientError, ValueError, KeyError) as err:
+                        _LOGGER.debug("OpenSky sign-in failed: %s", type(err).__name__)
+                        status = getattr(err, "status", None)
+                        return None, (f"{name}: sign-in failed" + (f" (HTTP {status})" if status else "")
+                                      + " - check the API client in the integration options")
+                    try:
+                        data = await get_json(
+                            OPENSKY_STATES_URL, 15, params=params,
+                            headers={**user_agent, "Authorization": f"Bearer {token}"},
+                        )
+                        break
+                    except aiohttp.ClientResponseError as err:
+                        if err.status != 401 or attempt:
+                            raise
+        except aiohttp.ClientResponseError as err:
+            if source == OPENSKY and err.status == 429:
+                try:
+                    wait = float((err.headers or {}).get("X-Rate-Limit-Retry-After-Seconds", 3600))
+                except (TypeError, ValueError):
+                    wait = 3600.0
+                opensky_pause["until"] = time.monotonic() + min(max(wait, 60.0), 86400.0)
+                return None, f"{name}: limit reached, next try in {max(1, round(wait / 60))} min"
+            return None, f"{name}: HTTP {err.status}"
+        except (TimeoutError, aiohttp.ClientError, ValueError) as err:
+            _LOGGER.debug("Aircraft from %s not available: %s", name, type(err).__name__)
+            return None, f"{name}: {str(err) or type(err).__name__}"
+        plane_cache[key] = (time.monotonic(), data)
+        return data, None
+
     async def show_nearest_aircraft(call: ServiceCall) -> ServiceResponse:
-        """Fetch ADS-B data, show the closest plane; nothing is drawn if none."""
-        url = call.data["url"]
+        """Fetch aircraft, show the closest plane; nothing is drawn if none."""
+        url = (call.data.get("url") or "").strip()
+        source = call.data.get("source") or (RECEIVER if url else option(CONF_AIRCRAFT_SOURCE) or RECEIVER)
+        if source == RECEIVER and not url:
+            raise ServiceValidationError(
+                "No aircraft source: give your receiver's aircraft.json address in url, "
+                "choose a source, or set one in the integration options"
+            )
         lat = call.data.get("latitude", hass.config.latitude)
         lon = call.data.get("longitude", hass.config.longitude)
-        try:
-            async with asyncio.timeout(6):
-                response = await async_get_clientsession(hass).get(url)
-                response.raise_for_status()
-                data = await response.json(content_type=None)
-        except (TimeoutError, aiohttp.ClientError, ValueError) as err:
-            _LOGGER.debug("ADS-B data from %s not available: %s", url, err)
-            return {"found": False, "error": str(err) or type(err).__name__}
+        about = {"source": source_name(source)}
+        if credit := source_credit(source):
+            about["credit"] = credit
+        data, error = await fetch_aircraft(source, url, lat, lon, call.data["max_distance"])
+        if data is None:
+            return {"found": False, "error": error, **about}
         planes = await hass.async_add_executor_job(
-            pick_nearby, data, lat, lon, call.data["max_distance"], call.data["count"]
+            nearby_planes, source, data, lat, lon, call.data["max_distance"], call.data["count"]
         )
         if not planes:
-            return {"found": False}
+            return {"found": False, **about}
         nearest = planes[0]
         panel = _panel_for(hass, call)
         brightness = call.data[ATTR_BRIGHTNESS]
@@ -502,7 +639,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 hass, panel, lambda f: to_png(render_aircraft(nearest, f), brightness),
                 call.data[ATTR_DURATION], call.data["frame_interval"],
             )
-            return {"found": True, **nearest}
+            return {"found": True, **nearest, **about}
         # flight board: the nearest planes in turn, the next one sliding in
         each = call.data[ATTR_DURATION] / len(planes)
         max_km = call.data["max_distance"]
@@ -520,7 +657,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 hass, panel, lambda f, p=plane: to_png(render_flight_board(p, f, max_km), brightness),
                 each, call.data["frame_interval"],
             )
-        return {"found": True, **nearest, "nearby": len(planes)}
+        return {"found": True, **nearest, "nearby": len(planes), **about}
 
     aurora_cache: dict[str, tuple[float, object]] = {}
 

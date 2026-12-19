@@ -995,3 +995,63 @@ def test_no_user_supplied_addresses_and_no_heavy_work_on_the_event_loop():
             yield from direct_calls(child, sync)
 
     assert list(direct_calls(tree, True)) == []
+
+
+def test_community_sources_round_home_and_cap_the_radius():
+    src = _load("sources")
+    url = src.community_url(src.ADSB_LOL, 52.37412, 4.89789, 80)
+    # home rounded to 0.01 degree; 80 km + 2 km margin = 45 NM
+    assert url == "https://api.adsb.lol/v2/lat/52.37/lon/4.90/dist/45"
+    assert src.community_url(src.AIRPLANES_LIVE, 52.37412, 4.89789, 80) == \
+        "https://api.airplanes.live/v2/point/52.37/4.90/45"
+    assert src.community_url(src.ADSB_FI, -33.8688, 151.2093, 500).endswith("/lat/-33.87/lon/151.21/dist/250")
+    assert "52.37412" not in url and "4.89789" not in url
+
+
+def test_opensky_box_holds_the_circle_and_costs_one_credit():
+    src = _load("sources")
+    box = src.opensky_box(52.37412, 4.89789, 80)
+    lamin, lamax, lomin, lomax = (float(box[k]) for k in ("lamin", "lamax", "lomin", "lomax"))
+    assert lamin < 52.37 - 80 / 111.32 and lamax > 52.37 + 80 / 111.32
+    assert lomin < 4.90 - 1.1 and lomax > 4.90 + 1.1  # ~1.18 degrees of longitude at 52 N
+    assert src.opensky_credits(box) == 1
+    assert src.opensky_credits(src.opensky_box(52.37, 4.9, 500)) == 3
+
+
+def test_every_source_reply_becomes_the_same_plane_list():
+    src = _load("sources")
+    aircraft = _load("aircraft")
+    home = (52.37, 4.90)
+    community = {"ac": [
+        {"hex": "48ae01", "flight": "LOT3925 ", "r": "SP-LWF", "t": "B38M", "lat": 52.51, "lon": 5.06,
+         "alt_baro": 34000, "gs": 450, "track": 20, "seen_pos": 1.2},
+        {"hex": "4ca8f1", "flight": "EIN56K ", "lat": 52.30, "lon": 4.80, "alt_baro": "ground"},
+    ], "now": 1765000000, "total": 2}
+    planes = aircraft.pick_nearby(src.normalise(src.ADSB_LOL, community), *home, 100, 3)
+    assert [p["callsign"] for p in planes] == ["LOT3925"]
+    assert planes[0]["type"] == "B38M" and planes[0]["registration"] == "SP-LWF"
+    assert planes[0]["country"] == "PL"
+    # adsb.fi style reply ("aircraft" instead of "ac")
+    assert len(src.normalise(src.ADSB_FI, {"aircraft": community["ac"]})["aircraft"]) == 2
+
+    now = 1765000000
+    opensky = {"time": now, "states": [
+        # icao24, callsign, country, time_position, last_contact, lon, lat, baro m, ground, m/s, track,
+        # vertical rate, sensors, geo m, squawk, spi, position source, category
+        ["4ca8f1", "EIN56K  ", "Ireland", now - 3, now - 1, 4.80, 52.30, 11000.0, False, 230.0, 270.0,
+         0.0, None, 11100.0, "1000", False, 0, 3],
+        ["48ae01", "LOT3925 ", "Poland", now - 2, now - 1, 4.95, 52.40, 0.0, True, 5.0, 90.0,
+         0.0, None, None, None, False, 0, 3],                       # on the ground
+        ["3c6444", "DLH4AA  ", "Germany", now - 300, now - 1, 4.91, 52.38, 9000.0, False, 220.0, 90.0,
+         0.0, None, 9050.0, None, False, 0, 3],                     # position 5 minutes old
+        ["abc123", None, "X", None, now, None, None, None, False, None, None, None, None, None, None, False, 0, 0],
+    ]}
+    planes = aircraft.pick_nearby(src.normalise(src.OPENSKY, opensky), *home, 100, 3)
+    assert [p["callsign"] for p in planes] == ["EIN56K"]
+    assert planes[0]["altitude_m"] == 11100            # geometric altitude, metres -> feet -> metres
+    assert planes[0]["speed_kmh"] == round(230 * 3.6)  # m/s -> knots -> km/h
+    assert planes[0]["track"] == 270.0 and planes[0]["country"] == "IE"
+
+    for bad in (None, [], "x", {"ac": None}, {"states": None}):
+        assert src.normalise(src.OPENSKY, bad) == {"aircraft": []}
+        assert src.normalise(src.ADSB_LOL, bad) == {"aircraft": []}

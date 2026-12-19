@@ -248,8 +248,17 @@ show_nearest_aircraft:
         number:
           min: 1
           max: 6
+    source:
+      selector:
+        select:
+          translation_key: aircraft_source
+          options:
+            - receiver
+            - adsb_lol
+            - adsb_fi
+            - airplanes_live
+            - opensky
     url:
-      required: true
       example: "http://<decoder-host>:8080/data/aircraft.json"
       selector:
         text:

@@ -2,19 +2,38 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from typing import Any
 
+import aiohttp
 import voluptuous as vol
 
 from homeassistant.components.bluetooth import (
     BluetoothServiceInfoBleak,
     async_discovered_service_info,
 )
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.core import callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import (
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
 
-from .const import CONF_ADDRESS, DOMAIN
+from .const import (
+    CONF_ADDRESS,
+    CONF_AIRCRAFT_SOURCE,
+    CONF_OPENSKY_CLIENT_ID,
+    CONF_OPENSKY_CLIENT_SECRET,
+    DOMAIN,
+)
+from .sources import OPENSKY_TOKEN_URL, RECEIVER, SOURCES
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -27,6 +46,11 @@ class BkLightConfigFlow(ConfigFlow, domain=DOMAIN):
     """Add a BK-Light panel."""
 
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        return BkLightOptionsFlow()
 
     def __init__(self) -> None:
         self._discovery: BluetoothServiceInfoBleak | None = None
@@ -106,3 +130,68 @@ class BkLightConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=vol.Schema({vol.Required(CONF_ADDRESS): str}),
             errors=errors,
         )
+
+
+class BkLightOptionsFlow(OptionsFlow):
+    """Plane data source and the OpenSky API client (admin users only)."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            options = {k: v.strip() if isinstance(v, str) else v
+                       for k, v in user_input.items() if v not in (None, "")}
+            client_id = options.get(CONF_OPENSKY_CLIENT_ID)
+            secret = options.get(CONF_OPENSKY_CLIENT_SECRET)
+            if bool(client_id) != bool(secret):
+                errors["base"] = "opensky_incomplete"
+            elif client_id:
+                errors.update(await self._check_opensky(client_id, secret))
+            if not errors:
+                return self.async_create_entry(data=options)
+
+        current = {**self.config_entry.options, **(user_input or {})}
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_AIRCRAFT_SOURCE, default=current.get(CONF_AIRCRAFT_SOURCE, RECEIVER)
+                ): SelectSelector(
+                    SelectSelectorConfig(
+                        options=list(SOURCES),
+                        translation_key=CONF_AIRCRAFT_SOURCE,
+                        mode=SelectSelectorMode.DROPDOWN,
+                    )
+                ),
+                vol.Optional(
+                    CONF_OPENSKY_CLIENT_ID,
+                    description={"suggested_value": current.get(CONF_OPENSKY_CLIENT_ID)},
+                ): TextSelector(),
+                vol.Optional(
+                    CONF_OPENSKY_CLIENT_SECRET,
+                    description={"suggested_value": current.get(CONF_OPENSKY_CLIENT_SECRET)},
+                ): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
+            }
+        )
+        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)
+
+    async def _check_opensky(self, client_id: str, secret: str) -> dict[str, str]:
+        """Ask OpenSky for a token once, so a typo shows up here, not as no planes."""
+        try:
+            async with asyncio.timeout(15):
+                response = await async_get_clientsession(self.hass).post(
+                    OPENSKY_TOKEN_URL,
+                    data={
+                        "grant_type": "client_credentials",
+                        "client_id": client_id,
+                        "client_secret": secret,
+                    },
+                )
+                if response.status in (400, 401, 403):
+                    return {"base": "opensky_invalid_auth"}
+                response.raise_for_status()
+                token = (await response.json(content_type=None) or {}).get("access_token")
+        except (TimeoutError, aiohttp.ClientError, ValueError) as err:
+            _LOGGER.debug("OpenSky sign-in check failed: %s", type(err).__name__)
+            return {"base": "opensky_cannot_connect"}
+        return {} if token else {"base": "opensky_invalid_auth"}
